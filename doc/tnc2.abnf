@@ -16,12 +16,12 @@ dest            = callsign
 path-elt        = callsign [ "*" ]
 q-flag          = "C" / "I" / "O" / "R" / "S" / "U" / "X" / "Z" / "o" / "r"
 q-constr        = "q" "A" q-flag  ; Only used for APRS-IS
-payload         = *VCHAR
+payload         = *( %x1C-7F )
 igate           = 1*9( ALPHA / DIGIT / "-" )
                            ; "logins can be any combination of 9 alphanumeric"
 
 ; TNC-2 frame
-tnc2-frame      = source ">" dest [ *8( "," path-elt ) [ "," q-constr *( "," igate ) ] ] ":" [ payload ] [ CRLF ]
+tnc2-frame      = source ">" dest [ *8( "," path-elt ) [ "," q-constr *( "," igate ) ] ] ":" [ payload ] [ CR ] [ LF ]
 
 ; APRS over AX25 TNC2 frame
-tnc2-ax25-aprs  = source ">" dest [ *8( "," path-elt ) ] ":" [ payload ] [ CRLF ]
+tnc2-ax25-aprs  = source ">" dest [ *8( "," path-elt ) ] ":" [ payload ] [ CR ] [ LF ]
