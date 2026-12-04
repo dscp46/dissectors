@@ -1,0 +1,24 @@
+; tnc2.abnf - Formal definition of a TNC2 frame
+
+; Address characters are either a digit or an upper case letter (due to AX.25
+; discarding MSBs) 
+addr-char       = DIGIT / %x41-5A
+
+; A callsign is between 1 and 6 address characters, followed by an SSID, of 
+; either from "-0" to "-15", or a "-" followed by 1 or 2 letters (the latter
+; option is incompatible with AX.25.
+ssid            =  "0" / "1" [ %x30-35 ] / %x32-39 / 1*2ALPHA  
+callsign        = 1*6addr-char [ "-" ssid ]
+
+; Field definitions
+source          = callsign
+dest            = callsign
+path-elt        = callsign [ "*" ]
+q-constr        = "q" 1*2addr-char   ; Only used for APRS-IS
+payload         = *VCHAR
+
+; TNC-2 frame
+tnc2-frame      = source ">" dest [ *8( "," path-elt ) [ "," q-constr ] ] ":" [ payload ] [ CRLF ]
+
+; APRS over AX25 TNC2 frame
+tnc2-ax25-aprs  = source ">" dest [ *8( "," path-elt ) ] ":" [ payload ] [ CRLF ]
