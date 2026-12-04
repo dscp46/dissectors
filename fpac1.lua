@@ -42,7 +42,7 @@ local f_ax25_pid = Field.new("ax25.pid")
 local function tokenize_fpac1_sentence( tvb)
 	local tokens = {}
 	local str = tvb:raw()
-	local first = true;
+	local first = true
 	for pos, tok in str:gmatch( "()([^ ]*)[ \r]") do
 		if first then 
 			first = false
@@ -67,37 +67,41 @@ local function dissect_pdu( tvb, pinfo, tree)
 
 	for k, arg in pairs( tokenize_fpac1_sentence( tvb)) do
 		local key, val = arg:raw():match( "^([^=]+)=(.*)$")
-		local val_tvb = arg( key:len()+1)
-		if  key == "L2"  then
-			advert.l2call = val_tvb:string()
-			subtree:add( pf.l2call, val_tvb )
-			
-		elseif key == "L3"  then 
-			advert.l3call = val_tvb:string()
-			subtree:add( pf.l3call, val_tvb)
-			
-		elseif key == "NUA" then
-			if ( val:len() == 10 and val:match("^%d+$") ) then
-				advert.nua = UInt64(val)
-				subtree:add( pf.nua, val_tvb, advert.nua)
-			else
-				subtree:add_tvb_expert_info( ef.malformed, arg)
-			end
-			
-		elseif key == "V"   then
-			advert.pgmver = val_tvb:string()
-			subtree:add( pf.pgmver, val_tvb)
-			
-		elseif key == "RT"  then
-			if( val == "0" or val == "1" ) then
-				advert.rt = tonumber( val)
-				subtree:add( pf.rt, val_tvb, advert.rt)
-			else
-				subtree:add_tvb_expert_info( ef.malformed, arg)
-			end
+		if not key then
+			subtree:add_tvb_expert_info( ef.malformed, arg)
 		else
-			-- Add malformed expert info
-			subtree:add_tvb_expert_info( ef.undecoded, arg)
+			local val_tvb = arg( key:len()+1)
+			if  key == "L2"  then
+				advert.l2call = val_tvb:string()
+				subtree:add( pf.l2call, val_tvb )
+				
+			elseif key == "L3"  then 
+				advert.l3call = val_tvb:string()
+				subtree:add( pf.l3call, val_tvb)
+				
+			elseif key == "NUA" then
+				if ( val:len() == 10 and val:match("^%d+$") ) then
+					advert.nua = UInt64(val)
+					subtree:add( pf.nua, val_tvb, advert.nua)
+				else
+					subtree:add_tvb_expert_info( ef.malformed, arg)
+				end
+				
+			elseif key == "V"   then
+				advert.pgmver = val_tvb:string()
+				subtree:add( pf.pgmver, val_tvb)
+				
+			elseif key == "RT"  then
+				if( val == "0" or val == "1" ) then
+					advert.rt = tonumber( val)
+					subtree:add( pf.rt, val_tvb, advert.rt)
+				else
+					subtree:add_tvb_expert_info( ef.malformed, arg)
+				end
+			else
+				-- Add malformed expert info
+				subtree:add_tvb_expert_info( ef.undecoded, arg)
+			end
 		end
 	end
 	if advert.l2call ~= nil and advert.l3call ~= nil and advert.nua ~= nil and advert.pgmver ~= nil and advert.rt ~= nil then
@@ -134,13 +138,13 @@ local function heur_dissect(tvb, pinfo, tree)
 	if tvb( 0, 7):string() ~= "FPAC/1 " then return false end
 	if tvb( len-1, 1):uint() ~= 0x0d then return false end
 
-	fpac1.dissector( tvb, pinfo, tree)
-	return true
+	return fpac1.dissector( tvb, pinfo, tree)
 end
 
 -----------------------------------------------------------------------------
 -- Heuristic dissector registration
 -----------------------------------------------------------------------------
-local _, _ = pcall( function()
+local hreg_ok, hreg_err = pcall( function()
 	fpac1:register_heuristic( "ax25_nol3", heur_dissect)
 end)
+if not hreg_ok then print("fpac1: heuristic registration failed: " .. hreg_err) end
