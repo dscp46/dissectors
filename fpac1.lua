@@ -25,8 +25,8 @@ local pf = {
 fpac1.fields = pf
 
 local ef = {
-	malformed  = ProtoExpert.new( "dxpc.expert.malformed"   , "Malformed field"      , expert.group.MALFORMED, expert.severity.ERROR),
-	undecoded  = ProtoExpert.new( "dxpc.expert.undocumented", "Undocumented field"   , expert.group.UNDECODED, expert.severity.WARN),
+	malformed  = ProtoExpert.new( protoname_short ..".expert.malformed"   , "Malformed field"      , expert.group.MALFORMED, expert.severity.ERROR),
+	undecoded  = ProtoExpert.new( protoname_short ..".expert.undocumented", "Undocumented field"   , expert.group.UNDECODED, expert.severity.WARN),
 }
 fpac1.experts = ef
 
@@ -81,8 +81,7 @@ local function dissect_pdu( tvb, pinfo, tree)
 				advert.nua = UInt64(val)
 				subtree:add( pf.nua, val_tvb, advert.nua)
 			else
-				local malf = subtree:add( "", arg)
-				malf:add_proto_expert_info( ef.malformed)
+				subtree:add_tvb_expert_info( ef.malformed, arg)
 			end
 			
 		elseif key == "V"   then
@@ -94,33 +93,32 @@ local function dissect_pdu( tvb, pinfo, tree)
 				advert.rt = tonumber( val)
 				subtree:add( pf.rt, val_tvb, advert.rt)
 			else
-				local malf = subtree:add( "", arg)
-				malf:add_proto_expert_info( ef.malformed)
+				subtree:add_tvb_expert_info( ef.malformed, arg)
 			end
 		else
 			-- Add malformed expert info
-			local unk_entr = subtree:add( "[Undocumented Entry]", arg)
-			unk_entr:add_proto_expert_info( ef.undecoded)
+			subtree:add_tvb_expert_info( ef.undecoded, arg)
 		end
 	end
 	if advert.l2call ~= nil and advert.l3call ~= nil and advert.nua ~= nil and advert.pgmver ~= nil and advert.rt ~= nil then
-		pinfo.cols.info = "Neighbour advertisement - " .. tvb( 7, tvb():len()-8):string()
+		pinfo.cols.info = "Neighbour advertisement - " .. tvb( 7, tvb:len()-8):string()
 	else
 		pinfo.cols.info = "Neighbour advertisement [Malformed]"
-		subtree:add_proto_expert_info( ef.malformed)
+		subtree:add_tvb_expert_info( ef.malformed, tvb( 7))
 	end
 end
 
 -- Main dissector
 function fpac1.dissector(tvb, pinfo, tree)
-    if tvb:len() < FPAC_MIN_FRAME_SZ then return false end
-	if f_ax25_pid().value ~= 0xf0 then return false end
+	if tvb:len() < FPAC_MIN_FRAME_SZ then return false end
+	local pid = f_ax25_pid()
+
+	if not pid or pid.value ~= 0xf0 then return false end
 	
-    pinfo.cols.protocol = fpac1.name:upper()
-    pinfo.cols.info:clear()
-    dissect_pdu( tvb, pinfo, tree)
-	
-    return true
+	pinfo.cols.protocol = fpac1.name:upper()
+	dissect_pdu( tvb, pinfo, tree)
+
+	return true
 end
 
 -----------------------------------------------------------------------------
@@ -128,9 +126,10 @@ end
 -----------------------------------------------------------------------------
 local function heur_dissect(tvb, pinfo, tree)
 	local len = tvb:len()
-	
+	local ctl = f_ax25_ctl()
+
 	if len < FPAC_MIN_FRAME_SZ then return false end
-	if f_ax25_ctl().value ~= 0x03 then return false end -- AX.25 UI frame
+	if not ctl or ctl.value ~= 0x03 then return false end -- Not an AX.25 UI frame
 	if tostring( f_ax25_dst()) ~= "QST" then return false end
 	if tvb( 0, 7):string() ~= "FPAC/1 " then return false end
 	if tvb( len-1, 1):uint() ~= 0x0d then return false end
