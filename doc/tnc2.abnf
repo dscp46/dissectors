@@ -14,11 +14,14 @@ callsign        = 1*6addr-char [ "-" ssid ]
 source          = callsign
 dest            = callsign
 path-elt        = callsign [ "*" ]
-q-constr        = "q" 1*2addr-char   ; Only used for APRS-IS
+q-flag          = "C" / "I" / "O" / "R" / "S" / "U" / "X" / "Z" / "o" / "r"
+q-constr        = "q" "A" q-flag  ; Only used for APRS-IS
 payload         = *VCHAR
+igate           = 1*9( ALPHA / DIGIT / "-" )
+                           ; "logins can be any combination of 9 alphanumeric"
 
 ; TNC-2 frame
-tnc2-frame      = source ">" dest [ *8( "," path-elt ) [ "," q-constr ] ] ":" [ payload ] [ CRLF ]
+tnc2-frame      = source ">" dest [ *8( "," path-elt ) [ "," q-constr *( "," igate ) ] ] ":" [ payload ] [ CRLF ]
 
 ; APRS over AX25 TNC2 frame
 tnc2-ax25-aprs  = source ">" dest [ *8( "," path-elt ) ] ":" [ payload ] [ CRLF ]
