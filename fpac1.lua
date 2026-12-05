@@ -26,8 +26,8 @@ local pf = {
 fpac1.fields = pf
 
 local ef = {
-	deducted   = ProtoExpert.new( protoname_short ..".expert.deducted"    , "Deducted field"       , expert.group.ASSUMPTION , expert.severity.INFO),
-	unicast    = ProtoExpert.new( protoname_short ..".expert.unicast"     , "Unicast frame"        , expert.group.PROTOCOL   , expert.severity.INFO),
+	deducted   = ProtoExpert.new( protoname_short ..".expert.deducted"    , "Deducted field"       , expert.group.ASSUMPTION , expert.severity.NOTE),
+	unicast    = ProtoExpert.new( protoname_short ..".expert.unicast"     , "Unicast frame"        , expert.group.PROTOCOL   , expert.severity.NOTE),
 	malformed  = ProtoExpert.new( protoname_short ..".expert.malformed"   , "Malformed field"      , expert.group.MALFORMED  , expert.severity.ERROR),
 	undecoded  = ProtoExpert.new( protoname_short ..".expert.undocumented", "Undocumented field"   , expert.group.UNDECODED  , expert.severity.WARN),
 }
