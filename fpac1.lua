@@ -6,9 +6,10 @@ local protoname_short = "fpac1"
 local protoname_long  = "FPAC/1 Neighbor Advertisement"
 local fpac1 = Proto( protoname_short, protoname_long)
 
--- Minimal "realistic" FPAC/1 NA, length 41:
+-- Minimal "realistic" FPAC/1 NA, length 27:
 -- FPAC/1 L2=x L3=x NUA=########## V=x RT=1$
-local FPAC_MIN_FRAME_SZ = 41
+-- FPAC/1 L3=x NUA=##########$
+local FPAC_MIN_FRAME_SZ = 27
 
 -----------------------------------------------------------------------------
 -- Protocol Fields
@@ -18,15 +19,17 @@ local pf = {
 	sign   = ProtoField.string( protoname_short .. ".sign"  , "Signature"              , base.ASCII),
 	l2call = ProtoField.string( protoname_short .. ".l2call", "Layer 2 callsign"       , base.ASCII),
 	l3call = ProtoField.string( protoname_short .. ".l3call", "Layer 3 callsign"       , base.ASCII),
-	nua    = ProtoField.uint64( protoname_short .. ".nua"   , "ROSE callsign"          , base.DEC),
+	nua    = ProtoField.uint64( protoname_short .. ".nua"   , "ROSE address"           , base.DEC),
 	pgmver = ProtoField.string( protoname_short .. ".pgmver", "Program version"        , base.ASCII),
 	rt     = ProtoField.uint8 ( protoname_short .. ".rt"    , "Active routing process" , base.DEC, bool_map),
 }
 fpac1.fields = pf
 
 local ef = {
-	malformed  = ProtoExpert.new( protoname_short ..".expert.malformed"   , "Malformed field"      , expert.group.MALFORMED, expert.severity.ERROR),
-	undecoded  = ProtoExpert.new( protoname_short ..".expert.undocumented", "Undocumented field"   , expert.group.UNDECODED, expert.severity.WARN),
+	deducted   = ProtoExpert.new( protoname_short ..".expert.deducted"    , "Deducted field"       , expert.group.ASSUMPTION , expert.severity.INFO),
+	unicast    = ProtoExpert.new( protoname_short ..".expert.unicast"     , "Unicast frame"        , expert.group.PROTOCOL   , expert.severity.INFO),
+	malformed  = ProtoExpert.new( protoname_short ..".expert.malformed"   , "Malformed field"      , expert.group.MALFORMED  , expert.severity.ERROR),
+	undecoded  = ProtoExpert.new( protoname_short ..".expert.undocumented", "Undocumented field"   , expert.group.UNDECODED  , expert.severity.WARN),
 }
 fpac1.experts = ef
 
@@ -34,7 +37,8 @@ fpac1.experts = ef
 -- AX.25 fields
 -----------------------------------------------------------------------------
 local f_ax25_ctl = Field.new("ax25.ctl")
-local f_ax25_dst = Field.new("ax25.dst")
+--local f_ax25_dst = Field.new("ax25.dst")
+local f_ax25_src = Field.new("ax25.src")
 local f_ax25_pid = Field.new("ax25.pid")
 -----------------------------------------------------------------------------
 -- Utility functions
@@ -104,10 +108,21 @@ local function dissect_pdu( tvb, pinfo, tree)
 			end
 		end
 	end
-	if advert.l2call ~= nil and advert.l3call ~= nil and advert.nua ~= nil and advert.pgmver ~= nil and advert.rt ~= nil then
-		pinfo.cols.info = "Neighbour advertisement - " .. tvb( 7, tvb:len()-8):string()
+
+	-- Infer L2Call from ax25.src if field was non-existent
+	if advert.l2call == nil then
+		local ax25_src = f_ax25_src()
+		advert.l2call = tostring( ax25_src)
+
+		local l2c = subtree:add( pf.l2call, tvb( 7, 0), advert.l2call)
+		l2c:add_proto_expert_info( ef.deducted)
+	end
+
+	-- Only mandate L3Call and NUA, L2Call can be derived with ax25.src, and the 2 other fields are informative
+	if advert.l3call ~= nil and advert.nua ~= nil then
+		pinfo.cols.info = "Neighbor advertisement - " .. tvb( 7, tvb:len()-8):string()
 	else
-		pinfo.cols.info = "Neighbour advertisement [Malformed]"
+		pinfo.cols.info = "Neighbor advertisement [Malformed]"
 		subtree:add_tvb_expert_info( ef.malformed, tvb( 7))
 	end
 end
@@ -134,7 +149,7 @@ local function heur_dissect(tvb, pinfo, tree)
 
 	if len < FPAC_MIN_FRAME_SZ then return false end
 	if not ctl or ctl.value ~= 0x03 then return false end -- Not an AX.25 UI frame
-	if tostring( f_ax25_dst()) ~= "QST" then return false end
+	--if tostring( f_ax25_dst()) ~= "QST" then return false end
 	if tvb( 0, 7):string() ~= "FPAC/1 " then return false end
 	if tvb( len-1, 1):uint() ~= 0x0d then return false end
 
