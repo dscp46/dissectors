@@ -7,7 +7,6 @@ local protoname_long  = "FPAC/1 Neighbor Advertisement"
 local fpac1 = Proto( protoname_short, protoname_long)
 
 -- Minimal "realistic" FPAC/1 NA, length 27:
--- FPAC/1 L2=x L3=x NUA=########## V=x RT=1$
 -- FPAC/1 L3=x NUA=##########$
 local FPAC_MIN_FRAME_SZ = 27
 
@@ -71,9 +70,7 @@ local function dissect_pdu( tvb, pinfo, tree)
 
 	for k, arg in pairs( tokenize_fpac1_sentence( tvb)) do
 		local key, val = arg:raw():match( "^([^=]+)=(.*)$")
-		if not key then
-			subtree:add_tvb_expert_info( ef.malformed, arg)
-		else
+		if key then
 			local val_tvb = arg( key:len()+1)
 			if  key == "L2"  then
 				advert.l2call = val_tvb:string()
