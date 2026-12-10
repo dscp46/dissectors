@@ -13,13 +13,33 @@ local DX_MIN_MSG_SZ = 20
 -- Protocol Fields
 -----------------------------------------------------------------------------
 local bool_map = { [0] = "No", [1] = "Yes" }
+local gmf_map = {
+	["qui"] = "Quiet",
+	["act"] = "Active",
+	["min"] = "Minor storm",
+	["maj"] = "Major storm",
+	["sev"] = "Severe storm",
+	["mag"] = "Magnetic storm",
+	["war"] = "Warning",
+	["nil"] = "No information available",
+}
+
 local pf = {
-	reporter = ProtoField.string( protoname_short .. ".reporter"  , "Reporter"     , base.ASCII),
-	reported = ProtoField.string( protoname_short .. ".reported"  , "Reported"     , base.ASCII),
-	freq     = ProtoField.string( protoname_short .. ".freq"      , "Frequency"    , base.ASCII),
-	comment  = ProtoField.string( protoname_short .. ".comment"   , "Comment"      , base.ASCII),
-	time     = ProtoField.string( protoname_short .. ".time"      , "Time of day"  , base.ASCII),
-	locator  = ProtoField.string( protoname_short .. ".locator"   , "Locator"      , base.ASCII),
+	reporter = ProtoField.string( protoname_short .. ".reporter"  , "Reporter"                , base.ASCII),
+	reported = ProtoField.string( protoname_short .. ".reported"  , "Reported"                , base.ASCII),
+	freq     = ProtoField.string( protoname_short .. ".freq"      , "Frequency"               , base.ASCII),
+	comment  = ProtoField.string( protoname_short .. ".comment"   , "Comment"                 , base.ASCII),
+	time     = ProtoField.string( protoname_short .. ".time"      , "Time of day"             , base.ASCII),
+	locator  = ProtoField.string( protoname_short .. ".locator"   , "Locator"                 , base.ASCII),
+
+	a        = ProtoField.uint8 ( protoname_short .. ".a"         , "A-index"                 , base.ASCII),
+	k        = ProtoField.uint8 ( protoname_short .. ".k"         , "K-index"                 , base.ASCII),
+	exp_k    = ProtoField.uint8 ( protoname_short .. ".k.expected", "Expected K-index"        , base.ASCII),
+	r        = ProtoField.uint8 ( protoname_short .. ".r"         , "Sunspot Number"          , base.ASCII),
+	aurora   = ProtoField.string( protoname_short .. ".aurora"    , "Active Aurora"           , base.ASCII),
+	gmf      = ProtoField.string( protoname_short .. ".gmf"       , "Geomagnetic Flux Status" , base.ASCII),
+	sa       = ProtoField.string( protoname_short .. ".sa"        , "Solar Activity"          , base.ASCII),
+	sfi      = ProtoField.string( protoname_short .. ".sfi"       , "Solar Flux Index"        , base.ASCII),
 }
 dx.fields = pf
 
@@ -45,15 +65,17 @@ local f_ax25_pid = Field.new("ax25.pid")
 local function tokenize_dx_mesg( tvb)
 	local tokens = {}
 	local str = tvb:raw()
-	local first = true
-	for pos, tok in str:gmatch( "()([^ ]*)[ \r]") do
-		if first then 
-			first = false
-		else
-			tokens[#tokens + 1] = tvb:range(pos - 1, #tok)
-		end
+	for pos, tok in str:gmatch( "()([^ ]*)") do
+		tokens[#tokens + 1] = tvb:range(pos - 1, #tok)
 	end
 	return tokens
+end
+
+local function split_tlv( tvb)
+	if not tvb or tvb:len() < 3 then return nil, nil end
+	local separator = tvb():string():find('=')
+	if not separator or separator > tvb:len()-1 then return nil, nil end
+	return tvb( 0, separator-1), tvb( separator)
 end
 
 -- Strip the End of line characters
@@ -83,7 +105,7 @@ end
 local function strip_tws( tvb)
 	if not tvb then return nil end
 	local last_char = tvb():string():find('%s+$')
-	if not last_char then return tvb() end
+	if not last_char or last_char > tvb:len() then return tvb() end
 	return tvb( 0, last_char-1)
 end
 
@@ -171,6 +193,79 @@ local function looks_like_wwv( tvb)
 	return true
 end
 
+local function dissect_wcy( tvb, pinfo, tree)
+	local line_tvb = strip_eol( tvb(6)) -- 'WCY de '
+
+	-- Reporting callsign
+	local reporter_delim = line_tvb():string():find(" <")
+	if not reporter_delim then return false end
+	local reporter = strip_lws( line_tvb( 0, reporter_delim-1))
+
+	line_tvb = strip_lws( line_tvb( reporter_delim+1):tvb())
+
+	-- Report time
+	local time_delim = line_tvb():string():find(">")
+	if not time_delim then return false end
+	local time = line_tvb( 0, time_delim-1)
+
+	-- Skip to beginning of payload
+	local payload_delim = line_tvb():string():find(":")
+	if not payload_delim then return false end
+	local line_tvb = strip_lws( line_tvb( payload_delim+1):tvb())
+
+	-- Build the dissection tree
+	local subtree = tree:add( dx, tvb)
+	subtree:add( pf.reporter, reporter)
+	subtree:add( pf.time, time)
+
+	local attr_map = { ["A"] = pf.a, ["expK"] = pf.exp_k, ["K"] = pf.k, ["R"] = pf.r, ["Au"] = pf.aurora, ["GMF"] = pf.gmf, ["SA"] = pf.sa, ["SFI"] = pf.sfi }
+	local bcd_map = { ["A"] = true, ["expK"] = true, ["K"] = true, ["R"] = true, ["SFI"] = true }
+	for _, tok in pairs( tokenize_dx_mesg( line_tvb)) do
+		local lhs, rhs = split_tlv( tok)
+		if lhs ~= nil and rhs ~= nil and attr_map[lhs:string()] ~= nil then
+			if bcd_map[lhs:string()] then
+				subtree:add( attr_map[lhs:string()], tok, tonumber(rhs:string()))
+			elseif lhs:string() == "GMF" then
+				if gmf_map[rhs:string()] ~= nil then
+					subtree:add( pf.gmf, tok, gmf_map[rhs:string()])
+				else
+					-- FIXME: subtree_add_proto_expert_info( ef.undecoded, tok)
+				end
+			else
+				subtree:add( attr_map[lhs:string()], tok, rhs:string())
+			end
+		-- TODO: else expert info undecoded
+		end
+	end
+	pinfo.cols.info = "Sunsport report (WCY)"
+end
+
+local function dissect_wwv( tvb, pinfo, tree)
+	local line_tvb = strip_eol( tvb(6)) -- 'WWV de '
+
+	-- Reporting callsign
+	local reporter_delim = line_tvb():string():find(" <")
+	if not reporter_delim then return false end
+	local reporter = strip_lws( line_tvb( 0, reporter_delim-1))
+
+	line_tvb = strip_lws( line_tvb( reporter_delim+1):tvb())
+
+	-- Report time
+	local time_delim = line_tvb():string():find(">")
+	if not time_delim then return false end
+	local time = line_tvb( 0, time_delim-1)
+
+	-- Skip to beginning of payload
+	local payload_delim = line_tvb():string():find(":")
+	if not payload_delim then return false end
+	local line_tvb = strip_lws( line_tvb( payload_delim+1):tvb())
+
+	-- Build the dissection tree
+	local subtree = tree:add( dx, tvb)
+	subtree:add( pf.reporter, reporter)
+	subtree:add( pf.time, time)
+end
+
 -- Main dissector
 function dx.dissector(tvb, pinfo, tree)
 	if tvb:len() < DX_MIN_MSG_SZ then return false end
@@ -209,7 +304,10 @@ local KNOWN_PORTS = { [23] = true, [7300] = true, [8000] = true, [9000] = true }
 local function heur_tcp_dissect( tvb, pinfo, tree)
 	-- Skip Irrelevant
 	if ( KNOWN_PORTS[pinfo.dst_port] == nil) and (KNOWN_PORTS[pinfo.src_port] == nil) then return false end
-	return heur_dissect( tvb, pinfo, tree)
+	if not looks_like_dxcluster( tvb) and not looks_like_wcy( tvb) and not looks_like_wwv( tvb) then return false end
+	
+	pinfo.conversation = dx
+	return dx.dissector( tvb, pinfo, tree)
 end
 
 -----------------------------------------------------------------------------
