@@ -10,7 +10,7 @@ local dx = Proto( protoname_short, protoname_long)
 local DX_MIN_MSG_SZ = 20
 
 -----------------------------------------------------------------------------
--- Protocol Fields
+-- Protocol Definition
 -----------------------------------------------------------------------------
 local bool_map = { [0] = "No", [1] = "Yes" }
 local gmf_map = {
@@ -24,6 +24,18 @@ local gmf_map = {
 	["nil"] = "No information available",
 }
 
+local sa_map = {
+	["qui"] = "Quiet",
+	["eru"] = "Eruptive",
+	["act"] = "Active",
+	["maj"] = "Major flares expected",
+	["pro"] = "Proton flares expected",
+	["war"] = "Warning condition",
+	["nil"] = "Warning ended",
+}
+-----------------------------------------------------------------------------
+-- Protocol Fields
+-----------------------------------------------------------------------------
 local pf = {
 	reporter = ProtoField.string( protoname_short .. ".reporter"  , "Reporter"                , base.ASCII),
 	reported = ProtoField.string( protoname_short .. ".reported"  , "Reported"                , base.ASCII),
@@ -42,6 +54,26 @@ local pf = {
 	sfi      = ProtoField.string( protoname_short .. ".sfi"       , "Solar Flux Index"        , base.ASCII),
 }
 dx.fields = pf
+
+local wcy_attr_map = {
+	["A"] = pf.a,
+	["expK"] = pf.exp_k,
+	["K"] = pf.k,
+	["R"] = pf.r,
+	["Au"] = pf.aurora,
+	["GMF"] = pf.gmf,
+	["SA"] = pf.sa,
+	["SFI"] = pf.sfi
+}
+
+local wcy_bcd_map = {
+	["A"] = true,
+	["expK"] = true,
+	["K"] = true,
+	["R"] = true,
+	["SFI"] = true
+}
+
 
 local ef = {
 	deducted   = ProtoExpert.new( protoname_short ..".expert.deducted"    , "Deducted field"       , expert.group.ASSUMPTION , expert.severity.NOTE),
@@ -62,10 +94,10 @@ local f_ax25_pid = Field.new("ax25.pid")
 -----------------------------------------------------------------------------
 -- Utility functions
 -----------------------------------------------------------------------------
-local function tokenize_dx_mesg( tvb)
+local function tokenize_dx_mesg( tvb, regex)
 	local tokens = {}
 	local str = tvb:raw()
-	for pos, tok in str:gmatch( "()([^ ]*)") do
+	for pos, tok in str:gmatch( regex) do
 		tokens[#tokens + 1] = tvb:range(pos - 1, #tok)
 	end
 	return tokens
@@ -107,6 +139,14 @@ local function strip_tws( tvb)
 	local last_char = tvb():string():find('%s+$')
 	if not last_char or last_char > tvb:len() then return tvb() end
 	return tvb( 0, last_char-1)
+end
+
+local function add_mapped_entry( subtree, tok, rhs, protofield, map)
+	if map[rhs:string()] ~= nil then
+		subtree:add( protofield, tok, map[rhs:string()])
+	else
+		-- FIXME: subtree_add_proto_expert_info( ef.undecoded, tok)
+	end
 end
 
 -----------------------------------------------------------------------------
@@ -218,21 +258,20 @@ local function dissect_wcy( tvb, pinfo, tree)
 	subtree:add( pf.reporter, reporter)
 	subtree:add( pf.time, time)
 
-	local attr_map = { ["A"] = pf.a, ["expK"] = pf.exp_k, ["K"] = pf.k, ["R"] = pf.r, ["Au"] = pf.aurora, ["GMF"] = pf.gmf, ["SA"] = pf.sa, ["SFI"] = pf.sfi }
-	local bcd_map = { ["A"] = true, ["expK"] = true, ["K"] = true, ["R"] = true, ["SFI"] = true }
-	for _, tok in pairs( tokenize_dx_mesg( line_tvb)) do
+	for _, tok in pairs( tokenize_dx_mesg( line_tvb, "()([^ ]*)")) do
 		local lhs, rhs = split_tlv( tok)
-		if lhs ~= nil and rhs ~= nil and attr_map[lhs:string()] ~= nil then
-			if bcd_map[lhs:string()] then
-				subtree:add( attr_map[lhs:string()], tok, tonumber(rhs:string()))
+		if lhs ~= nil and rhs ~= nil and wcy_attr_map[lhs:string()] ~= nil then
+			if wcy_bcd_map[lhs:string()] then
+				subtree:add( wcy_attr_map[lhs:string()], tok, tonumber(rhs:string()))
+
 			elseif lhs:string() == "GMF" then
-				if gmf_map[rhs:string()] ~= nil then
-					subtree:add( pf.gmf, tok, gmf_map[rhs:string()])
-				else
-					-- FIXME: subtree_add_proto_expert_info( ef.undecoded, tok)
-				end
+				add_mapped_entry( subtree, tok, rhs, pf.gmf, gmf_map)
+
+			elseif lhs:string() == "SA" then
+				add_mapped_entry( subtree, tok, rhs, pf.sa, sa_map)
+
 			else
-				subtree:add( attr_map[lhs:string()], tok, rhs:string())
+				subtree:add( wcy_attr_map[lhs:string()], tok, rhs:string())
 			end
 		-- TODO: else expert info undecoded
 		end
@@ -264,6 +303,17 @@ local function dissect_wwv( tvb, pinfo, tree)
 	local subtree = tree:add( dx, tvb)
 	subtree:add( pf.reporter, reporter)
 	subtree:add( pf.time, time)
+	for _, tok in pairs( tokenize_dx_mesg( line_tvb, "()([^ ,]*)")) do
+		local lhs, rhs = split_tlv( tok)
+		if lhs ~= nil and rhs ~= nil and wcy_attr_map[lhs:string()] ~= nil then
+			if wcy_bcd_map[lhs:string()] then
+				subtree:add( wcy_attr_map[lhs:string()], tok, tonumber(rhs:string()))
+			else
+				subtree:add( wcy_attr_map[lhs:string()], tok, rhs:string())
+			end
+		end
+	end
+	pinfo.cols.info = "Sunsport report (WWV)"
 end
 
 -- Main dissector
